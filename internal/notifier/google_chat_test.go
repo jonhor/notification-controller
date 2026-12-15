@@ -51,3 +51,69 @@ func TestGoogleChat_Post(t *testing.T) {
 	err = googleChat.Post(context.TODO(), testEvent())
 	g.Expect(err).ToNot(HaveOccurred())
 }
+
+func TestGoogleChat_PostEmptyMetadataValues(t *testing.T) {
+	tests := []struct {
+		name         string
+		metadata     map[string]string
+		wantSections int
+		wantLabels   []string
+	}{
+		{
+			name: "empty and blank values are dropped",
+			metadata: map[string]string{
+				"test":  "metadata",
+				"empty": "",
+				"blank": "  ",
+			},
+			wantSections: 2,
+			wantLabels:   []string{"test"},
+		},
+		{
+			name: "metadata section is omitted when all values are empty",
+			metadata: map[string]string{
+				"empty": "",
+				"blank": " \n",
+			},
+			wantSections: 1,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			g := NewWithT(t)
+
+			var payload GoogleChatPayload
+			ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				b, err := io.ReadAll(r.Body)
+				g.Expect(err).ToNot(HaveOccurred())
+				g.Expect(json.Unmarshal(b, &payload)).To(Succeed())
+			}))
+			defer ts.Close()
+
+			n, err := NewGoogleChat(t.Context(), &notifierOptions{URL: ts.URL})
+			g.Expect(err).ToNot(HaveOccurred())
+
+			event := testEvent()
+			event.Metadata = tt.metadata
+			g.Expect(n.Post(t.Context(), event)).To(Succeed())
+
+			g.Expect(payload.Cards).To(HaveLen(1))
+			sections := payload.Cards[0].Sections
+			g.Expect(sections).To(HaveLen(tt.wantSections))
+			for _, s := range sections {
+				g.Expect(s.Widgets).ToNot(BeEmpty())
+			}
+
+			if len(tt.wantLabels) > 0 {
+				var labels []string
+				for _, w := range sections[1].Widgets {
+					g.Expect(w.KeyValue).ToNot(BeNil())
+					g.Expect(w.KeyValue.Content).ToNot(BeEmpty())
+					labels = append(labels, w.KeyValue.TopLabel)
+				}
+				g.Expect(labels).To(Equal(tt.wantLabels))
+			}
+		})
+	}
+}

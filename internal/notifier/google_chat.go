@@ -117,18 +117,24 @@ func (s *GoogleChat) Post(ctx context.Context, event eventv1.Event) error {
 	})
 
 	// Meta-Data
-	if len(event.Metadata) > 0 {
-		kvfields := make([]GoogleChatCardWidget, 0, len(event.Metadata))
-		for _, k := range slices.Sorted(maps.Keys(event.Metadata)) {
-			v := event.Metadata[k]
-			kvfields = append(kvfields, GoogleChatCardWidget{
-				KeyValue: &GoogleChatCardWidgetKeyValue{
-					TopLabel:         k,
-					Content:          v,
-					ContentMultiLine: false,
-				},
-			})
+	// Google Chat requires a non-empty keyValue content and at least one
+	// widget per section, otherwise the card is not rendered. Skip entries
+	// with blank values, e.g. from empty event.toolkit.fluxcd.io annotations.
+	kvfields := make([]GoogleChatCardWidget, 0, len(event.Metadata))
+	for _, k := range slices.Sorted(maps.Keys(event.Metadata)) {
+		v := event.Metadata[k]
+		if strings.TrimSpace(v) == "" {
+			continue
 		}
+		kvfields = append(kvfields, GoogleChatCardWidget{
+			KeyValue: &GoogleChatCardWidgetKeyValue{
+				TopLabel:         k,
+				Content:          v,
+				ContentMultiLine: false,
+			},
+		})
+	}
+	if len(kvfields) > 0 {
 		sections = append(sections, GoogleChatCardSection{
 			Widgets: kvfields,
 		})
